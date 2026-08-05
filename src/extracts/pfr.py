@@ -4,7 +4,7 @@ import pandas as pd
 import requests
 from nfl_data_loader.utils.utils import get_webpage_soup
 
-from src.utils import  pfr_request
+from utils import  pfr_request
 
 
 def get_approximate_values(update_seasons):
