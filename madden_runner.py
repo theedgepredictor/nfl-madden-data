@@ -60,8 +60,11 @@ def madden_runner(seasons=None, data_dir=DATA_DIR, fetch=False):
             for module, path in zip(modules, original):
                 module.MADDEN_DIR = path
         dataset = pd.concat([pd.read_parquet(p) for p in sorted((copy / 'dataset').glob('*.parquet'))])
-        check_dataset(dataset, load_games())
-        shutil.copytree(copy, data_dir, dirs_exist_ok=True)
+        rosters = pd.concat([pd.read_csv(p, usecols=['season', 'player_id'])
+                             for p in sorted((copy / 'processed').glob('*.csv'))])
+        check_dataset(dataset, load_games(), rosters)
+        # the hand-made matches are only read, so an edit saved during the build survives
+        shutil.copytree(copy, data_dir, dirs_exist_ok=True, ignore=shutil.ignore_patterns('manual_matches.csv'))
 
 
 if __name__ == '__main__':

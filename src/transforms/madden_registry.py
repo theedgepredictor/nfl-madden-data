@@ -62,7 +62,10 @@ def read_missed_madden_data():
 
 
 def read_manual_matches():
-    """Reviewed by hand: the player behind a Madden name, for one season or, with season blank, for every season."""
+    """Reviewed by hand: the player behind a Madden name, for one season or, with season blank, for every season.
+
+    A blank player_id means the name is nobody on that roster and must not be matched.
+    """
     return pd.read_csv(f'{MADDEN_DIR}/manual_matches.csv')
 
 
@@ -107,7 +110,7 @@ def candidate_pairs(ratings, roster):
     right = _evidence(roster, 'fullname', 'player').assign(player_id=roster['player_id'])
     left['name'], right['name'] = left['rating_name'], right['player_name']
     pairs = pd.concat([left[left[keys].notna().all(axis=1)][['rating'] + keys].merge(right[['player_id'] + keys], on=keys)
-                       for keys in (['name'], ['last'], ['birthdate'], ['team', 'jersey'])])
+                       for keys in (['name'], ['last'], ['birthdate'], ['team', 'jersey'], ['team', 'group'])])
     pairs = pairs[['rating', 'player_id']].drop_duplicates()
     pairs = pairs.merge(left, on='rating').merge(right, on='player_id', suffixes=('', '_nfl')).reset_index(drop=True)
 
@@ -145,14 +148,17 @@ def match_season(ratings, roster, manual=None):
     Returns player_id by rating index, and the pairs too unsure to take.
     """
     matched = pd.Series(dtype=object)
+    nobody = []
     if manual is not None:
         names = pd.DataFrame({'rating': ratings.index, 'name': clean_name(ratings['fullname']), 'season': ratings['season']})
         hand = names.merge(manual[['season', 'fullname', 'player_id']].assign(name=clean_name(manual['fullname'])),
                            on='name', suffixes=('', '_manual'))
         hand = hand[hand['season_manual'].isna() | (hand['season_manual'] == hand['season'])]
-        hand = hand[hand['player_id'].isin(roster['player_id'])].drop_duplicates(['rating', 'player_id'])
-        matched = _only_choice(hand)
+        hand = hand[hand['player_id'].isna() | hand['player_id'].isin(roster['player_id'])].drop_duplicates(['rating', 'player_id'])
+        nobody = hand.loc[hand['player_id'].isna(), 'rating']
+        matched = _only_choice(hand[hand['player_id'].notna()])
     pairs = candidate_pairs(ratings, roster)
+    pairs = pairs[~pairs['rating'].isin(nobody)]
 
     def still_open(rows):
         return rows[~rows['rating'].isin(matched.index) & ~rows['player_id'].isin(matched)]
@@ -225,6 +231,7 @@ def make_processed_madden(load_seasons):
     frames, missed, unsure = {}, [], []
     for season in load_seasons:
         ratings = read_stage_madden_data(season).drop_duplicates()
+        nameless = ratings[ratings['fullname'].isna()]
         ratings = ratings[ratings['fullname'].notna()].reset_index(drop=True)
         df = prepare_roster(load_roster(season), players, season)
         matched, season_unsure = match_season(ratings, df, manual)
@@ -235,7 +242,7 @@ def make_processed_madden(load_seasons):
         frames[season] = df[['player_id', 'season', 'fullname', 'team', 'high_pos_group', 'position_group', 'position',
                              'jerseynumber', 'yearspro', 'birthdate', 'age', 'madden_id', 'pfr_id'] + STATIC_COLUMNS
                             + ['is_rookie', 'last_season_av'] + RATINGS].sort_values('player_id')
-        missed.append(ratings.drop(matched.index)[MISSED_COLUMNS])
+        missed.append(pd.concat([ratings.drop(matched.index), nameless])[MISSED_COLUMNS])
         unsure.append(season_unsure.join(ratings.add_prefix('madden_'), on='rating').merge(df, on='player_id')[
             ['season', 'madden_fullname', 'madden_team', 'madden_position', 'madden_overallrating', 'player_id',
              'fullname', 'team', 'position', 'agrees_on', 'clash']])

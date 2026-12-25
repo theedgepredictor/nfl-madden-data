@@ -548,18 +548,13 @@ def stage_madden_season_data(season):
     return madden_df
 
 def _stage_validation_set(frames):
-    team_counts = []
-    column_counts = []
+    column_counts = pd.Series([c for frame in frames.values() for c in frame.columns]).value_counts()
+    if (column_counts != len(frames)).any():
+        raise Exception(f"Stage Validation failed on column count mis match: {column_counts.to_dict()}")
     for season, frame in frames.items():
-        team_counts.extend(frame.team.values)
-        column_counts.extend(frame.columns)
-    column_counts = pd.Series(column_counts).value_counts().to_dict()
-    for i,j in column_counts.items():
-        if j != len(frames.items()):
-            raise Exception(f"Stage Validation failed on column count mis match: {column_counts}")
-    teams = set(team_counts) - {'FREEAGENT'}  # not every launch file lists free agents
-    if len(teams) != 32:
-        raise Exception(f"Stage Validation failed on team count mismatch: {sorted(map(str, teams))}")
+        teams = set(frame.team.dropna()) - {'FREEAGENT'}  # not every launch file lists free agents
+        if len(teams) != 32:
+            raise Exception(f"Stage Validation failed on team count for {season}: {sorted(teams)}")
 
 
 

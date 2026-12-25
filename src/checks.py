@@ -8,12 +8,16 @@ MIN_REAL_RATINGS = 1800
 FLOOR_FROM_SEASON = 2016
 
 
-def check_dataset(dataset, games, today=None):
-    """Raise ValueError naming every failed check. `dataset` is every season's rows together."""
+def check_dataset(dataset, games, rosters, today=None):
+    """Raise ValueError naming every failed check. `dataset` and `rosters` hold every season's rows together."""
     today = today or datetime.date.today()
     failures = []
     if dataset['overallrating'].isna().any():
         failures.append(f"{dataset['overallrating'].isna().sum()} rostered players have no rating")
+    keys = ['season', 'player_id']
+    left_out = ~pd.MultiIndex.from_frame(rosters[keys]).isin(pd.MultiIndex.from_frame(dataset[keys]))
+    if left_out.any():
+        failures.append(f'{left_out.sum()} rostered players are left out')
     ids = dataset[['madden_id', 'player_id']].drop_duplicates()
     if ids['madden_id'].isna().any() or ids['madden_id'].duplicated().any():
         failures.append(f"players share a Madden id: {sorted(ids.loc[ids['madden_id'].duplicated(), 'madden_id'].astype(str))[:5]}")

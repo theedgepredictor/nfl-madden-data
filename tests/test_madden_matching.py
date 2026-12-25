@@ -91,3 +91,11 @@ def test_committed_files_have_one_row_per_player_and_one_player_per_madden_id():
     assert frames['position_group'].isna().sum() == 8  # nflverse has no position for these 2016 players
     youngs = frames[(frames['fullname'] == 'Byron Young') & (frames['season'] == 2023)]
     assert youngs['madden_id'].nunique() == youngs['player_id'].nunique() == 2
+
+
+def test_a_hand_row_with_no_player_blocks_a_wrong_match():
+    ratings = pd.read_csv('data/madden/stage/2008.csv')
+    ratings = ratings[ratings['fullname'] == 'Jeremi Johnson'].reset_index(drop=True)
+    processed = pd.read_csv('data/madden/processed/2008.csv', low_memory=False)
+    assert len(ratings) == 1
+    assert processed.loc[processed['fullname'] == 'James Johnson', 'overallrating'].ne(87).all()
