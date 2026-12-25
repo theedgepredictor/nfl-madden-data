@@ -1,9 +1,11 @@
-Requests==2.31.0
+# Tested together on Python 3.12
+nfl-data-loader==0.0.14
+requests==2.31.0
 numpy==1.26.4
 pandas==2.2.0
-pyarrow
+pyarrow==17.0.0
 openpyxl==3.1.5
 beautifulsoup4==4.12.3
-rapidfuzz
-scikit-learn
-nfl-data-loader
+rapidfuzz==4.0.1
+scikit-learn==1.10.0
+pytest==9.2.0
