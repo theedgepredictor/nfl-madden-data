@@ -34,8 +34,7 @@ def read_history(last_season):
     df['position_group'] = df['position_group'].fillna('unknown')
     df['experience_bucket'] = pd.cut(pd.to_numeric(df['yearspro'], errors='coerce').fillna(0),
                                      [-100, 0, 1, 3, 6, 100], labels=False)
-    df['draft_bucket'] = pd.cut(pd.to_numeric(df['draft_pick'], errors='coerce').fillna(999),
-                                [0, 32, 64, 105, 180, 262, 1000], labels=False)
+    df['draft_bucket'] = pd.to_numeric(df['draft_round'], errors='coerce').fillna(8)  # 8 is undrafted
     df['age_bucket'] = pd.cut(pd.to_numeric(df['age'], errors='coerce'), [0, 24, 27, 30, 33, 100], labels=False)
     return df.sort_values(['player_id', 'season'], ignore_index=True)
 
@@ -95,7 +94,8 @@ def fill_new_skills(df, later):
 
 
 def make_dataset_madden(load_seasons):
-    history = read_history(max(load_seasons))
+    # every saved season, so a rebuild gives the same result whichever seasons are asked for
+    history = read_history(max(int(p.stem) for p in Path(MADDEN_DIR, 'processed').glob('*.csv')))
     frames = {}
     for season in load_seasons:
         df = fill_new_skills(estimate_season(history, season), history)

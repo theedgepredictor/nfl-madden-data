@@ -41,7 +41,7 @@ season,madden_fullname,madden_team,madden_position,madden_overallrating,player_i
 2023,Jamarco Jones,TEN,RG,64.0,00-0035997,Julian Good-Jones,WAS,OL,"age, group",False
 2023,Chase Allen,CHI,TE,63.0,00-0037379,Christopher Allen,DEN,LB,"age, experience",False
 2023,Jonah Tavai,SEA,RE,62.0,00-0039012,Justus Tavai,NE,DL,"experience, group",False
-2026,Aaron Graves,BAL,DT,65,00-0040982,Aaron Graves,HOU,DL,"name, experience, group",True
-2026,Layden Robinson,ATL,LG,72,00-0040450,Jaden Robinson,NYG,DB,"age, experience",False
-2026,Al'Zillion Hamilton,LAR,CB,64,00-0041417,"Al'zillion ""AZ"" Hamilton",NE,DB,"age, jersey, experience, group",False
-2026,Jamin Davis,PIT,WILL,69,00-0038119,Jalyn Armour-Davis,LAC,DB,"age, experience, group",False
+2026,Aaron Graves,BAL,DT,65.0,00-0040982,Aaron Graves,HOU,DL,"name, experience, group",True
+2026,Layden Robinson,ATL,LG,72.0,00-0040450,Jaden Robinson,NYG,DB,"age, experience",False
+2026,Al'Zillion Hamilton,LAR,CB,64.0,00-0041417,"Al'zillion ""AZ"" Hamilton",NE,DB,"age, jersey, experience, group",False
+2026,Jamin Davis,PIT,WILL,69.0,00-0038119,Jalyn Armour-Davis,LAC,DB,"age, experience, group",False
