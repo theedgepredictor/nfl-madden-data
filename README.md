@@ -52,7 +52,7 @@ This project provides a robust pipeline for collecting, processing, and analyzin
 
 ### Prerequisites
 ```bash
-python 3.8+
+python 3.12
 pip
 streamlit
 pandas
