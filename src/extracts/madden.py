@@ -83,14 +83,5 @@ def get_madden_ratings(season):
     except:
         return pd.DataFrame()
 
-## Add from nfl-madden-data pump
-def get_approximate_value(season):
-    try:
-        df = pd.read_csv(f'https://github.com/theedgepredictor/nfl-madden-data/raw/main/data/pfr/approximate_value/{season}.csv')
-        return df
-    except:
-        return pd.DataFrame()
-
-
 def collect_raw_madden(season):
     return pd.read_csv(f"../../data/madden/raw/{season}.csv")

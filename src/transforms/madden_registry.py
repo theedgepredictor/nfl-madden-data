@@ -10,7 +10,7 @@ from rapidfuzz import process, fuzz
 # ---------------------------------------------------------------
 # NFL season–start lookup  (you already built it earlier)
 # ---------------------------------------------------------------
-from src.extracts.madden import get_approximate_value
+from src.extracts.approximate_value import read_approximate_value
 from src.transforms.madden import read_stage_madden_data
 
 NFL_SEASON_OPENERS = {
@@ -174,10 +174,7 @@ class MaddenRegistry:
             ## ADD (Previous Season) AWARDS, SEASON BASED HIGHLIGHTS HERE
 
             ### AV Extractor (Previous Season)
-            av_df = get_approximate_value(season - 1)[[
-                'player_id',
-                'approximate_value'
-            ]].rename(columns={'player_id': 'pfr_id', 'approximate_value': 'last_season_av'})
+            av_df = read_approximate_value(season - 1).rename(columns={'player_id': 'pfr_id', 'approximate_value': 'last_season_av'})
             df = pd.merge(df, av_df, on='pfr_id', how='left')
 
             rookie_approx_value_df = df[df['is_rookie'] == True].copy()
