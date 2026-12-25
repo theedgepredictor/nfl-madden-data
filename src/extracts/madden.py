@@ -6,6 +6,8 @@ import re
 
 from nfl_data_loader.utils.utils import name_filter
 
+BASE_URL = 'https://www.maddenratings.net'  # formerly maddenratings.weebly.com
+
 
 def apply_merge_id(df):
     first = name_filter(df['name'].split(' ')[0])
@@ -16,7 +18,7 @@ def apply_merge_id(df):
 
 def madden_link_scraper(year, keyword):
     year = year + 1
-    madden_ratings = f"https://maddenratings.weebly.com/madden-nfl-{str(year)[2:]}.html"
+    madden_ratings = f"{BASE_URL}/madden-nfl-{str(year)[2:]}.html"
 
     url = madden_ratings
     grab = requests.get(url)
@@ -38,7 +40,7 @@ def get_madden_ratings_from_web(year):
         if year == 2013:
             year = 2024 # Madden 25 for 2013 season (25th year EA Sports has released the game)
 
-        base = 'https://maddenratings.weebly.com'
+        base = BASE_URL
         links = madden_link_scraper(year,'full_player_ratings')
         if len(links) == 0:
             # Try to grab individual team rosters and join them

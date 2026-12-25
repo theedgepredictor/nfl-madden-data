@@ -19,7 +19,7 @@ NFL_SEASON_OPENERS = {
     2012: "2012-09-05", 2013: "2013-09-05", 2014: "2014-09-04", 2015: "2015-09-10",
     2016: "2016-09-08", 2017: "2017-09-07", 2018: "2018-09-06", 2019: "2019-09-05",
     2020: "2020-09-10", 2021: "2021-09-09", 2022: "2022-09-08", 2023: "2023-09-07",
-    2024: "2024-09-05", 2025: "2025-09-04",
+    2024: "2024-09-05", 2025: "2025-09-04", 2026: "2026-09-09",
 }
 
 MADDEN_DIR = Path(__file__).resolve().parents[2] / "data" / "madden"
@@ -248,6 +248,7 @@ def make_processed_madden(load_seasons):
 def _replace_seasons(path, rows, seasons):
     """Write `rows` over those seasons' rows in a list file, keeping every other season's."""
     if Path(path).exists():
-        old = pd.read_csv(path, low_memory=False)
-        rows = pd.concat([old[~old['season'].isin(seasons)], rows]).sort_values('season', kind='stable')
+        old = pd.read_csv(path, dtype=str)  # as text, so kept rows are written back unchanged
+        old = old[~old['season'].astype(int).isin(seasons)]
+        rows = pd.concat([old, rows]).sort_values('season', key=lambda s: s.astype(int), kind='stable')
     rows.to_csv(path, index=False)
