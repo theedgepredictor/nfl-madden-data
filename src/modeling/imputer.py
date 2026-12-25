@@ -199,7 +199,7 @@ class MaddenImputationRunner:
             q=n_bins,
             labels=False,
             duplicates='drop'
-        )
+        ).fillna(-1)  # a season with no AV keeps its players, in a bin of their own
 
         print(df[f"{bin_col}_bin"].value_counts())
 
