@@ -33,7 +33,7 @@ import streamlit as st
 from nfl_data_loader.schemas.players.madden import CATEGORY_MAP
 from nfl_data_loader.schemas.players.position import POSITION_MAPPER, HIGH_POSITION_MAPPER
 
-from src.modeling.imputer import read_madden_dataset
+from src.modeling.estimator import read_madden_dataset
 
 ###############################################################################
 # Configuration

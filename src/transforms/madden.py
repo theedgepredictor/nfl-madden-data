@@ -61,6 +61,10 @@ def read_raw_madden_data(year):
             'overall'
         ])
 
+    if year >= 2026:  # Madden 27 names every skill "SpeedRating", "OverallRating" and so on
+        df.columns = [i.removesuffix('Rating') for i in df.columns]
+        df = df.rename(columns={'Overall': 'OverallRating', 'MediumRouteRunning': 'MidRouteRunning'})
+
     df.columns = [_madden_column_normalizer(i) for i in df.columns]
 
     # Handle throw accuracy columns
@@ -201,6 +205,9 @@ def read_raw_madden_data(year):
         'Titans': 'TEN', 'Vikings': 'MIN','Jagaurs':'JAX'
     }
     df['team'] = df.team.replace(nflverse_team_mapping)
+
+    # Madden 27 calls its edge rushers LEDG and REDG
+    df['position'] = df['position'].replace({'LEDG': 'LE', 'REDG': 'RE'})
 
     df['position_group'] = df.position
     df.position_group = df.position_group.map(POSITION_MAPPER)
@@ -541,29 +548,20 @@ def stage_madden_season_data(season):
     return madden_df
 
 def _stage_validation_set(frames):
-    team_counts = []
-    column_counts = []
+    column_counts = pd.Series([c for frame in frames.values() for c in frame.columns]).value_counts()
+    if (column_counts != len(frames)).any():
+        raise Exception(f"Stage Validation failed on column count mis match: {column_counts.to_dict()}")
     for season, frame in frames.items():
-        team_counts.extend(frame.team.values)
-        column_counts.extend(frame.columns)
-    column_counts = pd.Series(column_counts).value_counts().to_dict()
-    for i,j in column_counts.items():
-        if j != len(frames.items()):
-            raise Exception(f"Stage Validation failed on column count mis match: {column_counts}")
-    team_counts = pd.Series(team_counts).value_counts().to_dict()
-    if len(team_counts.items()) != 33:
-        raise Exception(f"Stage Validation failed on team count mismatch: {column_counts}")
+        teams = set(frame.team.dropna()) - {'FREEAGENT'}  # not every launch file lists free agents
+        if len(teams) != 32:
+            raise Exception(f"Stage Validation failed on team count for {season}: {sorted(teams)}")
 
 
 
 def make_stage_madden(load_seasons):
     frames = {}
-    column_list = []
     for season in load_seasons:
-        frame = stage_madden_season_data(season)
-        frames[season] = frame
-        column_list.extend(frame.team.values)
-    madden_counts = pd.Series(column_list).value_counts().to_dict()
+        frames[season] = stage_madden_season_data(season)
     _stage_validation_set(frames)
     return frames
 

@@ -1,16 +1,15 @@
+"""Give every rostered nflverse player his Madden rating for the season, matched one to one."""
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
-from nfl_data_loader.api.sources.players.rosters.rosters import collect_roster
-from nfl_data_loader.utils.utils import find_year_for_season
+from nfl_data_loader.schemas.players.madden import MADDEN_ATTRIBUTE_MAP
+from nfl_data_loader.schemas.players.position import HIGH_POSITION_MAPPER, POSITION_MAPPER
 from nfl_data_loader.workflows.transforms.players.player import get_static_players, apply_rookie_av
+from rapidfuzz import fuzz
 
-from rapidfuzz import process, fuzz
-
-# ---------------------------------------------------------------
-# NFL season–start lookup  (you already built it earlier)
-# ---------------------------------------------------------------
-from src.extracts.madden import get_approximate_value
+from src.extracts.approximate_value import NFLVERSE, read_approximate_value
+from src.extracts.rosters import load_roster
 from src.transforms.madden import read_stage_madden_data
 
 NFL_SEASON_OPENERS = {
@@ -20,449 +19,243 @@ NFL_SEASON_OPENERS = {
     2012: "2012-09-05", 2013: "2013-09-05", 2014: "2014-09-04", 2015: "2015-09-10",
     2016: "2016-09-08", 2017: "2017-09-07", 2018: "2018-09-06", 2019: "2019-09-05",
     2020: "2020-09-10", 2021: "2021-09-09", 2022: "2022-09-08", 2023: "2023-09-07",
-    2024: "2024-09-05", 2025: "2025-09-04",
+    2024: "2024-09-05", 2025: "2025-09-04", 2026: "2026-09-09",
 }
 
-MADDEN_ATTRIBUTES = [
-        #'overallrating',
-        # Pace
-        'agility',
-        'acceleration',
-        'speed',
-        'stamina',
-        # Strength / Fitness / General
-        #'importance',
-        'strength',
-        'toughness',
-        'injury',
-        'awareness',
-        'jumping',
-        'trucking',
-        'archetype',
-        'runningstyle',
-        'changeofdirection',
-        #'elusiveness',
-        'playrecognition',
+MADDEN_DIR = Path(__file__).resolve().parents[2] / "data" / "madden"
+RATINGS = list(MADDEN_ATTRIBUTE_MAP)
+MISSED_COLUMNS = ['madden_id', 'season', 'fullname', 'team', 'high_pos_group', 'position_group', 'position',
+                  'jerseynumber', 'yearspro', 'age', 'birthdate'] + RATINGS
+STATIC_COLUMNS = ['height', 'weight', 'headshot', 'college_name', 'college_conference', 'rookie_season', 'draft_year',
+                  'draft_round', 'draft_pick', 'draft_team', 'forty', 'bench', 'vertical', 'broad_jump', 'cone',
+                  'shuttle']
 
-        # Passing
-        'throwpower',
-        'throwaccuracyshort',
-        'throwaccuracymid',
-        'throwaccuracydeep',
-        'playaction',
-        'throwonrun',
-        # Rushing
-        'carrying',
-        'ballcarriervision',
-        'stiffarm',
-        'spinmove',
-        'jukemove',
-        # Receiving
-        'catching',
-        'shortrouterunning',
-        'midrouterunning',
-        'deeprouterunning',
-        'spectacularcatch',
-        'catchintraffic',
-        'release',
-        # Blocking
-        'runblocking',
-        'passblocking',
-        'impactblocking',
-        # Coverage / Defense
-        'mancoverage',
-        'zonecoverage',
-        'tackle',
-        'hitpower',
-        'press',
-        'pursuit',
-        # Special Teams
-        'kickaccuracy',
-        'kickpower',
-        'return',
-    ]
+# Strongest evidence first. A step only takes pairs where the rating and the player have no other candidate in it.
+MATCH_STEPS = [
+    ['same_name', 'same_birthdate'],
+    ['same_name', 'same_age', 'same_team'],
+    ['same_name', 'same_team', 'same_jersey'],
+    ['same_name', 'same_team', 'same_side'],
+    ['same_name', 'same_age', 'same_side'],
+    ['same_name', 'same_jersey', 'same_side'],
+    ['same_name', 'same_experience', 'same_side'],
+    ['same_name', 'same_team'],
+    ['same_name', 'same_group'],
+    ['close_name', 'same_birthdate'],
+    ['same_birthdate', 'same_team', 'same_jersey'],
+    ['close_name', 'same_team', 'same_jersey', 'same_side'],
+    ['close_name', 'same_age', 'same_team', 'same_group'],
+    ['close_name', 'same_experience', 'same_team', 'same_group'],
+    ['close_name', 'same_team', 'same_group'],
+    ['unnamed_rookie', 'same_team', 'same_jersey', 'same_group'],
+    ['same_last_name', 'same_birthdate', 'same_group'],
+    ['same_last_name', 'same_age', 'same_team', 'same_jersey', 'same_group'],
+]
 
-MADDEN_DIR = (Path(__file__).resolve()          # /project_root/src/my_module.py
-              .parents[2]                       # /project_root/
-              / "data" / "madden")     # /project_root/data/madden/raw
 
 def read_processed_madden_data(year):
     return pd.read_csv(f'{MADDEN_DIR}/processed/{year}.csv')
 
+
 def read_missed_madden_data():
     return pd.read_csv(f'{MADDEN_DIR}/missed/missed.csv')
-# ---------------------------------------------------------------
-# helper → age on season opener
-# ---------------------------------------------------------------
+
+
+def read_manual_matches():
+    """Reviewed by hand: the player behind a Madden name, for one season or, with season blank, for every season.
+
+    A blank player_id means the name is nobody on that roster and must not be matched.
+    """
+    return pd.read_csv(f'{MADDEN_DIR}/manual_matches.csv')
+
+
 def _age_on_season_start(birthdate: pd.Timestamp, season: int):
-    if pd.isna(birthdate) or season not in NFL_SEASON_OPENERS:
+    if pd.isna(birthdate):
         return pd.NA
-    start = pd.to_datetime(NFL_SEASON_OPENERS[season])
+    start = pd.to_datetime(NFL_SEASON_OPENERS.get(season, f'{season}-09-05'))
     return int((start - birthdate.normalize()).days // 365)
 
 
-class MaddenRegistry:
-    def __init__(self):
-        self.base_ratings = pd.concat([read_stage_madden_data(season) for season in list(range(2001, find_year_for_season() + 1))])
-        self.base_ratings = self.base_ratings.sort_values(by=['madden_id', 'season'], ascending=[True, False]).drop_duplicates(subset=['madden_id', 'season'], keep='first').copy()
-        self.base_ratings = self.base_ratings[self.base_ratings['fullname'].notna()].copy()
-        self.staged_madden_ratings = self.base_ratings[['madden_id', 'season', 'fullname', 'team', 'high_pos_group', 'position_group', 'position', 'jerseynumber', 'yearspro', 'age', 'birthdate', 'overallrating']].copy()
-        self.nflverse_player_rosters = pd.concat([collect_roster(season) for season in list(range(2001,find_year_for_season()+1))])
-        self.nflverse_player_rosters = self.nflverse_player_rosters.sort_values(by=['player_id', 'season'], ascending=[True, False]).rename(
-            columns={
-                'birth_date': 'birthdate',
-                'jersey_number': 'jerseynumber',
-                'name': 'fullname',
-                'years_exp': 'yearspro'
-            }
-        )
-        self.player_registry = None
-        self.pre_season_registry = None
-        self.missed = None
-
-    def apply(self):
-        self.apply_birthdate_pool()
-        self.apply_age_pool()
-        self.apply_madden_uid()
-
-    def mapper(self):
-        full_matches = []
-        full_unmatches = []
-        for season in list(range(find_year_for_season(), 2001 - 1, -1)):
-            matches, unmatched, nfl_unmapped = self.fuzzy_match_nflverse_to_madden(season)
-            full_matches.append(matches)
-            full_unmatches.append(unmatched)
-        return pd.concat(full_matches), pd.concat(full_unmatches)
-
-    def define_registry(self):
-        self.apply()
-        full_matches, full_unmatched = self.mapper()
-
-        registry = full_matches.groupby("player_id")['madden_id'].agg(lambda s: s.mode().iloc[0]).reset_index().drop_duplicates(['madden_id'])
-        MANUAL_MAPPER = {
-            "DOMANICKDAVIS_o_rush": "00-0021979",
-            "ANTHONYSIMMONS_d_lb": "00-0014889",
-            # "JESSETUGGLE_d_lb": "00-0021979",
-            "SAMCOWART_d_lb": "00-0003563",
-            "ROCKYCALMUS_d_lb": "00-0021202",
-            "RODNEYWILLIAMS_special_teams": "00-0017923",
-            "PACMANJONES_19830930": "00-0023441",
-            "KENNORTON_d_lb": "00-0034434",
-            "RT#79_o_line": "00-0022896",
-        }
-        manual_map = pd.Series(MANUAL_MAPPER, name="player_id").reset_index().rename(columns={"index": "madden_id"})
-        registry = pd.concat([
-            registry,
-            manual_map
-        ])
-        registry_meta = self.nflverse_player_rosters.drop_duplicates(["player_id"])[["player_id", "fullname", "birthdate"]]
-        player_registry = registry.merge(registry_meta, how="left", on=["player_id"])
-        self.player_registry = player_registry
-        pre_season_player_registry_meta = self.nflverse_player_rosters.drop_duplicates(["player_id", 'season'])[["player_id", 'season', 'fullname', 'team', 'high_pos_group', 'position_group', 'position', 'jerseynumber', 'yearspro','birthdate']]
-        pre_season_player_registry_meta["age"] = pre_season_player_registry_meta.apply(lambda r: _age_on_season_start(pd.to_datetime(r.birthdate), r.season), axis=1)
-        pre_season_registry = pre_season_player_registry_meta.merge(registry, on=['player_id'], how="left")
-        pre_season_registry = pd.merge(pre_season_registry, get_static_players(), on='player_id', how='left')
-
-        registries = []
-        ### Add AV column to preseason registry
-        for season in pre_season_registry.season.unique():
-            #pre_season_registry_unmatched = pre_season_registry[pre_season_registry.madden_id.isnull()].copy()
-            #pre_season_registry_matched = pre_season_registry[pre_season_registry.madden_id.notnull()].copy()
-            df = pre_season_registry[pre_season_registry.season==season].copy()
-            df['is_rookie'] = (df['rookie_season'] == season) & (df.yearspro == 0)
-
-            ## ADD (Previous Season) AWARDS, SEASON BASED HIGHLIGHTS HERE
-
-            ### AV Extractor (Previous Season)
-            av_df = get_approximate_value(season - 1)[[
-                'player_id',
-                'approximate_value'
-            ]].rename(columns={'player_id': 'pfr_id', 'approximate_value': 'last_season_av'})
-            df = pd.merge(df, av_df, on='pfr_id', how='left')
-
-            rookie_approx_value_df = df[df['is_rookie'] == True].copy()
-            rookie_approx_value_df.draft_round = rookie_approx_value_df.draft_round.fillna(8)
-            rookie_approx_value_df.draft_pick = rookie_approx_value_df.draft_pick.fillna(rookie_approx_value_df.draft_pick.max() + 1)
-            rookie_approx_value_df = rookie_approx_value_df.apply(apply_rookie_av, axis=1)
-
-            df = df[df['is_rookie'] == False].copy()
-            df = pd.concat([df, rookie_approx_value_df], ignore_index=True).drop_duplicates(subset=['player_id'], keep='first')
-            registries.append(df)
-
-        self.pre_season_registry = pd.concat(registries,ignore_index=True)
-        self.pre_season_registry = pd.merge(self.pre_season_registry, self.base_ratings[['season', 'fullname', 'team', 'position_group','overallrating']+MADDEN_ATTRIBUTES], on=['season', 'fullname', 'team', 'position_group'], how='left')
-        self.missed = pd.merge(full_unmatched.copy().drop(columns=['overallrating','fullname_clean']), self.base_ratings[['season', 'fullname', 'team', 'position_group','overallrating']+MADDEN_ATTRIBUTES], on=['season', 'fullname', 'team', 'position_group'], how='left')
-
-    def _madden_imputer(self):
-        pass
-        #### for each position_group determine how overallrating is calculated using a simple multivariate linear function. Leverage those weights to fill in / estimate
-        #### new attributes that were made in later maddens. We can then apply these to old ratings
-        #### Once all attributes are filled in for the dataset we can take the pre_season_registry_matched and look to impute each position_group of the pre_season_registry_unmatched
-        #### We can leverage AV as our rule of best fit for estimating a player, can also add in static stats like combine, draft, etc. Once these are all imputed and defined they should be a better set of data to pass to our rating system
-
-    def _compute_new_madden_id(self, row):
-        name = str(row['fullname']).strip().upper().replace(' ', '')
-
-        if pd.notna(row.get("birthdate")):
-            bday = pd.to_datetime(row["birthdate"]).strftime("%Y%m%d")
-            uid_input = f"{name}_{bday}"
-        else:
-            uid_input = f"{name}_{row['position_group']}"
-        return uid_input
-
-    def _fuzzy_match(self, name, pool, threshold):
-        if pool.empty:
-            return None
-        best = process.extractOne(
-            query=name,
-            choices=pool["fullname_clean"],
-            scorer=fuzz.token_sort_ratio
-        )
-        if best and best[1] >= threshold:
-            return pool.loc[pool["fullname_clean"] == best[0]].iloc[0]
-        return None
-
-    def apply_madden_uid(self):
-        print("Applying new madden id map")
-        self.staged_madden_ratings['madden_id'] = self.staged_madden_ratings.apply(self._compute_new_madden_id, axis=1)
-        self.base_ratings['madden_id'] = self.base_ratings.apply(self._compute_new_madden_id, axis=1)
-
-    def apply_birthdate_pool(self):
-        print("Applying birthdate pool")
-        stage = self.staged_madden_ratings.copy()
-        birthdate_pool = stage[stage['birthdate'].notna()].copy()
-        birthdate_pool['birthdate'] = pd.to_datetime(birthdate_pool['birthdate'], format='mixed')
-        birthdate_pool['birthdate'] = birthdate_pool['birthdate'].dt.strftime('%Y-%m-%d')
-        # choose the modal (most common) date for each id ---------------
-        pool = (
-            birthdate_pool.groupby("madden_id")["birthdate"]
-                .agg(lambda s: s.mode().iloc[0])  # mode() always sorted ⇒ .iloc[0] OK
-        )
-
-        # fill ONLY the NaNs: keep original non-null dates untouched ----
-        self.staged_madden_ratings["birthdate"] = (
-            self.staged_madden_ratings["birthdate"]
-                .fillna(self.staged_madden_ratings["madden_id"].map(pool))
-        )
-
-        # if you want uniform string format afterwards:
-        self.staged_madden_ratings["birthdate"] = (
-            pd.to_datetime(self.staged_madden_ratings["birthdate"])
-                .dt.strftime("%Y-%m-%d")
-        )
-
-    def apply_age_pool(self):
-        print("Applying age pool")
-        stage = self.staged_madden_ratings.copy()
-
-        # Step 1: Use birthdate to fill age
-        stage["birthdate"] = pd.to_datetime(stage["birthdate"], errors='coerce')
-        missing_age_with_birthdate = stage['age'].isna() & stage['birthdate'].notna()
-
-        stage.loc[missing_age_with_birthdate, 'age'] = stage.loc[missing_age_with_birthdate].apply(
-            lambda row: _age_on_season_start(row.birthdate, row.season),
-            axis=1
-        )
-
-        # Step 2: Use known age + season delta
-        known_ages = (
-            stage[stage['age'].notna()]
-                .sort_values('season')
-                .groupby('madden_id')[['season', 'age']]
-                .first()
-                .reset_index()
-        )
-        age_lookup = {
-            row['madden_id']: (row['season'], row['age'])
-            for _, row in known_ages.iterrows()
-        }
-
-        def infer_age_from_known(row):
-            if pd.notna(row['age']):
-                return row['age']
-            data = age_lookup.get(row['madden_id'])
-            if not data:
-                return pd.NA
-            known_season, known_age = data
-            return known_age + (row['season'] - known_season)
-
-        stage['age'] = stage.apply(infer_age_from_known, axis=1)
-
-        # Final clean-up
-        stage['age'] = pd.to_numeric(stage['age'], errors='coerce').astype('Int64')
-        self.staged_madden_ratings['age'] = stage['age']
+def clean_name(names):
+    """Lower-case words with no accents, punctuation or Jr/Sr/II-V."""
+    names = names.str.normalize('NFKD').str.encode('ascii', 'ignore').str.decode('ascii').str.lower()
+    names = names.str.replace(r"[.'`]", '', regex=True).str.replace(r'[^a-z]+', ' ', regex=True)
+    return names.str.replace(r'\b(jr|sr|ii|iii|iv|v)\s*$', '', regex=True).str.strip()
 
 
-    def fuzzy_match_nflverse_to_madden(self, season):
-        """
+def _evidence(df, name, prefix):
+    names = clean_name(df[name])
+    # the stage files' position_group follows an older map, so both sides are mapped here
+    group = df['position'].map(POSITION_MAPPER)
+    return pd.DataFrame({
+        f'{prefix}_name': names.str.replace(' ', ''),
+        f'{prefix}_first': names.str.split().str[0].fillna(''),
+        'last': names.str.split().str[-1],
+        'birthdate': pd.to_datetime(df['birthdate'], errors='coerce', format='mixed'),
+        'team': df['team'],
+        # 2003 and 2004 print unlicensed rookies as "LT #79"
+        'jersey': pd.to_numeric(df['jerseynumber'], errors='coerce').astype(float).fillna(
+            df[name].str.extract(r'#(\d+)')[0].astype(float)),
+        f'{prefix}_unnamed': df[name].str.contains('#', na=False),
+        'age': pd.to_numeric(df['age'], errors='coerce').astype(float),
+        'experience': pd.to_numeric(df['yearspro'], errors='coerce').astype(float),
+        'group': group,
+        'side': group.map(HIGH_POSITION_MAPPER),
+    })
 
-        :param season:
-        :return:
-        """
-        print(f"Fuzzy matching for {season}")
 
-        # ---------- Prep Data ----------
-        madden_df = self.staged_madden_ratings.query("season == @season").copy()
-        nfl_df = self.nflverse_player_rosters.query("season == @season").copy()
+def candidate_pairs(ratings, roster):
+    """Every rating and player that share a name, last name, birth date or team and jersey, with what agrees."""
+    left = _evidence(ratings, 'fullname', 'rating').rename_axis('rating').reset_index()
+    right = _evidence(roster, 'fullname', 'player').assign(player_id=roster['player_id'])
+    left['name'], right['name'] = left['rating_name'], right['player_name']
+    pairs = pd.concat([left[left[keys].notna().all(axis=1)][['rating'] + keys].merge(right[['player_id'] + keys], on=keys)
+                       for keys in (['name'], ['last'], ['birthdate'], ['team', 'jersey'], ['team', 'group'])])
+    pairs = pairs[['rating', 'player_id']].drop_duplicates()
+    pairs = pairs.merge(left, on='rating').merge(right, on='player_id', suffixes=('', '_nfl')).reset_index(drop=True)
 
-        def clean_name(s):
-            return (
-                s.str.replace('.', '', regex=False)
-                    .str.replace(' II', '', regex=False)
-                    .str.replace(' III', '', regex=False)
-                    .str.replace(' IV', '', regex=False)
-                    .str.strip()
-            )
+    pairs['same_name'] = pairs['name'] == pairs['name_nfl']
+    pairs['same_last_name'] = pairs['last'] == pairs['last_nfl']
+    similar = np.array([fuzz.ratio(a, b) >= 85 for a, b in zip(pairs['name'], pairs['name_nfl'])], dtype=bool)
+    pairs['close_name'] = similar | (pairs['same_last_name'] & (pairs['rating_first'].str[:1] == pairs['player_first'].str[:1]))
+    pairs['unnamed_rookie'] = pairs['rating_unnamed'] & (pairs['experience_nfl'] == 0)
+    birth_gap = (pairs['birthdate'] - pairs['birthdate_nfl']).dt.days.abs()
+    age_gap = (pairs['age'] - pairs['age_nfl']).abs()
+    experience_gap = (pairs['experience'] - pairs['experience_nfl']).abs()
+    pairs['same_birthdate'] = birth_gap == 0
+    pairs['same_age'] = age_gap <= 1
+    pairs['same_experience'] = experience_gap <= 1
+    pairs['same_team'] = pairs['team'] == pairs['team_nfl']
+    pairs['same_jersey'] = pairs['jersey'] == pairs['jersey_nfl']
+    pairs['same_group'] = pairs['group'] == pairs['group_nfl']
+    pairs['same_side'] = pairs['side'] == pairs['side_nfl']
+    # Madden's own birth dates and years played are sometimes wrong, so one bad value does not outweigh name and team
+    far_apart = (birth_gap > 400) | (age_gap > 2) | (experience_gap > 3)
+    pairs['clash'] = (far_apart & ~pairs['same_birthdate'] & ~pairs['same_age']
+                      & ~(pairs['same_name'] & pairs['same_team']))
+    return pairs
 
-        madden_df["fullname_clean"] = clean_name(madden_df["fullname"])
-        nfl_df["fullname_clean"] = clean_name(nfl_df["fullname"])
 
-        matched_rows = []
-        unmatched = madden_df.copy()
+def _only_choice(hits):
+    """player_id by rating, keeping pairs where neither side has a second candidate."""
+    hits = hits[~hits['rating'].duplicated(keep=False) & ~hits['player_id'].duplicated(keep=False)]
+    return hits.set_index('rating')['player_id']
 
-        # ============================================================
-        # 1. Exact match on season + position_group + fullname_clean
-        # ============================================================
-        exact = madden_df.merge(
-            nfl_df,
-            on=["season", "position_group", "fullname_clean"],
-            how="inner",
-            suffixes=("", "_nfl")
-        )
-        matched_rows.append(exact[["madden_id", "overallrating", "player_id"]])
-        unmatched = unmatched[~unmatched["madden_id"].isin(exact["madden_id"])].copy()
-        matches = pd.concat(matched_rows).drop_duplicates(["player_id", "madden_id"])
-        nfl_unmapped = nfl_df[~nfl_df["player_id"].isin(matches["player_id"])].copy()
 
-        # ============================================================
-        # 2. Exact Jersey number + team + season + fullname_clean
-        # ============================================================
-        jmatch = unmatched[unmatched["jerseynumber"].notna()].copy()
-        jmatch["jerseynumber"] = jmatch["jerseynumber"].astype(int).astype(str)
-        j_candidates = nfl_unmapped[nfl_unmapped["jerseynumber"].notna()].copy()
-        j_candidates["jerseynumber"] = j_candidates["jerseynumber"].astype(int).astype(str)
+def match_season(ratings, roster, manual=None):
+    """Match one season's ratings to its roster, one to one.
 
-        jersey_matches = jmatch.merge(
-            j_candidates,
-            on=["team", "jerseynumber", "season", "fullname_clean"],
-            how="inner",
-            suffixes=("", "_nfl")
-        )
-        matched_rows.append(jersey_matches[["madden_id", "overallrating", "player_id"]])
-        unmatched = unmatched[~unmatched["madden_id"].isin(jersey_matches["madden_id"])].copy()
-        matches = pd.concat(matched_rows).drop_duplicates(["player_id", "madden_id"])
-        nfl_unmapped = nfl_df[~nfl_df["player_id"].isin(matches["player_id"])].copy()
+    Returns player_id by rating index, and the pairs too unsure to take.
+    """
+    matched = pd.Series(dtype=object)
+    nobody = []
+    if manual is not None:
+        names = pd.DataFrame({'rating': ratings.index, 'name': clean_name(ratings['fullname']), 'season': ratings['season']})
+        hand = names.merge(manual[['season', 'fullname', 'player_id']].assign(name=clean_name(manual['fullname'])),
+                           on='name', suffixes=('', '_manual'))
+        hand = hand[hand['season_manual'].isna() | (hand['season_manual'] == hand['season'])]
+        hand = hand[hand['player_id'].isna() | hand['player_id'].isin(roster['player_id'])].drop_duplicates(['rating', 'player_id'])
+        nobody = hand.loc[hand['player_id'].isna(), 'rating']
+        matched = _only_choice(hand[hand['player_id'].notna()])
+    pairs = candidate_pairs(ratings, roster)
+    pairs = pairs[~pairs['rating'].isin(nobody)]
 
-        # ============================================================
-        # 3. Birthdate + fuzzy name
-        # ============================================================
-        birth_pool = nfl_unmapped[nfl_unmapped["birthdate"].notna()].drop_duplicates("player_id").copy()
-        birth_pool["birthdate"] = pd.to_datetime(birth_pool["birthdate"]).dt.strftime('%Y-%m-%d')
-        unmatch_pool = unmatched[unmatched["birthdate"].notna()].copy()
-        unmatch_pool["birthdate"] = pd.to_datetime(unmatch_pool["birthdate"]).dt.strftime('%Y-%m-%d')
+    def still_open(rows):
+        return rows[~rows['rating'].isin(matched.index) & ~rows['player_id'].isin(matched)]
 
-        bmatch = []
-        for bdate, group in unmatch_pool.groupby("birthdate"):
-            candidates = birth_pool[birth_pool["birthdate"] == bdate]
-            for _, row in group.iterrows():
-                match = self._fuzzy_match(row.fullname_clean, candidates, 80)
-                if match is not None:
-                    bmatch.append({"madden_id": row.madden_id, "overallrating": row.overallrating, "player_id": match.player_id})
-        matched_rows.append(pd.DataFrame(bmatch))
-        unmatched = unmatched[~unmatched["madden_id"].isin(pd.DataFrame(bmatch)["madden_id"])].copy()
-        matches = pd.concat(matched_rows).drop_duplicates(["player_id", "madden_id"])
-        nfl_unmapped = nfl_df[~nfl_df["player_id"].isin(matches["player_id"])].copy()
+    for step in MATCH_STEPS:
+        hits = still_open(pairs[pairs[step].all(axis=1) & ~pairs['clash']])
+        matched = pd.concat([matched, _only_choice(hits)])
 
-        # ============================================================
-        # 4. Age + fuzzy name
-        # ============================================================
-        age_pool = nfl_unmapped[nfl_unmapped["birthdate"].notna()].copy()
-        age_pool["age"] = age_pool.apply(lambda r: _age_on_season_start(pd.to_datetime(r.birthdate), r.season), axis=1)
+    signs = ['same_birthdate', 'same_age', 'same_team', 'same_jersey', 'same_experience', 'same_group']
+    unsure = still_open(pairs)
+    agree = unsure[signs].sum(axis=1)
+    unsure = unsure[unsure['same_name'] | (unsure['close_name'] & (agree >= 2))
+                    | (unsure['same_last_name'] & unsure['same_team'] & unsure['same_group'])]
+    unsure = pd.DataFrame({
+        'rating': unsure['rating'], 'player_id': unsure['player_id'],
+        'agrees_on': [', '.join(s[5:] for s in ['same_name'] + signs if row[s]) for _, row in unsure.iterrows()],
+        'clash': unsure['clash']})
+    return matched, unsure
 
-        amatch = []
-        for age, group in unmatched[unmatched["age"].notna()].groupby("age"):
-            candidates = age_pool[age_pool["age"] == age]
-            for _, row in group.iterrows():
-                match = self._fuzzy_match(row.fullname_clean, candidates, 87)
-                if match is not None:
-                    amatch.append({"madden_id": row.madden_id, "overallrating": row.overallrating, "player_id": match.player_id})
-        matched_rows.append(pd.DataFrame(amatch))
-        unmatched = unmatched[~unmatched["madden_id"].isin(pd.DataFrame(amatch)["madden_id"])].copy()
-        matches = pd.concat(matched_rows).drop_duplicates(["player_id", "madden_id"])
-        nfl_unmapped = nfl_df[~nfl_df["player_id"].isin(matches["player_id"])].copy()
 
-        # ============================================================
-        # 5. YearsPro + fuzzy name
-        # ============================================================
-        yp_match = []
-        yp_frame = unmatched[unmatched["yearspro"].notna()].copy()
-        yp_frame['yearspro'] = yp_frame['yearspro'].astype(int).astype(str)
-        if yp_frame.shape[0] !=0:
-            for yp, group in yp_frame.groupby("yearspro"):
-                candidates = nfl_unmapped[nfl_unmapped["yearspro"] == yp]
-                for _, row in group.iterrows():
-                    match = self._fuzzy_match(row.fullname_clean, candidates, 80)
-                    if match is not None:
-                        yp_match.append({"madden_id": row.madden_id, "overallrating": row.overallrating, "player_id": match.player_id})
-            yp_df = pd.DataFrame(yp_match)
-            if not yp_df.empty:
-                matched_rows.append(yp_df)
-                unmatched = unmatched[~unmatched["madden_id"].isin(pd.DataFrame(yp_match)["madden_id"])].copy()
-                matches = pd.concat(matched_rows).drop_duplicates(["player_id", "madden_id"])
-                nfl_unmapped = nfl_df[~nfl_df["player_id"].isin(matches["player_id"])].copy()
+def load_players():
+    """One row per player with what does not change by season. get_static_players leaves some players and draft picks out."""
+    players = get_static_players().drop_duplicates('player_id').set_index('player_id')
+    every = pd.read_parquet(f'{NFLVERSE}/players/players.parquet').rename(
+        columns={'gsis_id': 'player_id', 'display_name': 'name'})
+    every = every[every['player_id'].notna()].drop_duplicates('player_id').set_index('player_id')
+    players = players.combine_first(every.reindex(columns=players.columns))
+    players['position'] = every['position'].reindex(players.index)
+    # built from the player, not a season's roster row, so it is the same every season
+    born = pd.to_datetime(players['birth_date']).dt.strftime('%Y%m%d')
+    madden_id = players['name'].str.upper().str.replace(' ', '') + '_' + born
+    # the two Kevin Whites also share a birth date
+    players['madden_id'] = madden_id.mask(madden_id.duplicated(keep=False), madden_id + '_' + players.index)
+    return players
 
-        # ============================================================
-        # 6. Exact match within same season on fullname_clean (At this point with the values left we can join straight on name most likely)
-        # ============================================================
-        same_season_match = unmatched.merge(
-            nfl_unmapped,
-            on=["season", "fullname_clean"],
-            how="inner",
-            suffixes=("", "_nfl")
-        )[["madden_id", "overallrating", "player_id"]]
 
-        matched_rows.append(same_season_match)
-        unmatched = unmatched[~unmatched["madden_id"].isin(same_season_match["madden_id"])].copy()
-        matches = pd.concat(matched_rows).drop_duplicates(["player_id", "madden_id"])
-        nfl_unmapped = nfl_df[~nfl_df["player_id"].isin(matches["player_id"])].copy()
+def prepare_roster(roster, players, season):
+    """A season's roster in the processed columns, before ratings and approximate value."""
+    df = roster.rename(columns={'name': 'fullname', 'jersey_number': 'jerseynumber', 'years_exp': 'yearspro'})
+    df = df.drop(columns=[c for c in STATIC_COLUMNS if c in df.columns])
+    df = df.join(players[STATIC_COLUMNS + ['name', 'pfr_id', 'birth_date', 'position', 'madden_id']], on='player_id', rsuffix='_player')
+    df['fullname'] = df['fullname'].fillna(df['name'])
+    df['pfr_id'] = df['pfr_id_player'].fillna(df['pfr_id'])
+    birthdate = pd.to_datetime(df['birth_date'].fillna(df['birth_date_player']))
+    df['birthdate'] = birthdate.dt.strftime('%Y-%m-%d')
+    df['age'] = pd.array([_age_on_season_start(b, season) for b in birthdate], dtype='Int64')
+    df['yearspro'] = df['yearspro'].fillna(season - df['rookie_season'])
+    df['madden_id'] = df['madden_id'].fillna(df['fullname'].str.upper().str.replace(' ', '') + '_' + df['player_id'])
+    df['position'] = df['position'].fillna(df['position_player'])
+    df['position_group'] = df['position'].map(POSITION_MAPPER)
+    df['high_pos_group'] = df['position_group'].map(HIGH_POSITION_MAPPER)
+    return df
 
-        # ============================================================
-        # 7. Final Fuzzy (fallback) - append position group
-        # ============================================================
-        unmatched['fullname_clean'] = unmatched['fullname_clean'] + " " + unmatched['position_group']
-        nfl_unmapped['fullname_clean'] = nfl_unmapped['fullname_clean'] + " " + nfl_unmapped['position_group']
-        final_match = []
-        for _, row in unmatched.iterrows():
-            match = self._fuzzy_match(row.fullname_clean, nfl_unmapped, 70)
-            if match is not None:
-                final_match.append({"madden_id": row.madden_id, "overallrating": row.overallrating, "player_id": match.player_id})
-        matched_rows.append(pd.DataFrame(final_match))
-        unmatched = unmatched[~unmatched["madden_id"].isin(pd.DataFrame(final_match)["madden_id"])].copy()
 
-        # ============================================================
-        # Final outputs
-        # ============================================================
-        matches = pd.concat(matched_rows).drop_duplicates(["player_id", "madden_id"])
-        nfl_unmapped = nfl_df[~nfl_df["player_id"].isin(matches["player_id"])].copy()
-        print(f"Successfully mapped {matches.madden_id.nunique()} madden players; {unmatched.madden_id.nunique()} unmatched.")
+def add_last_season_av(df, season):
+    df['is_rookie'] = (df['rookie_season'] == season) & (df['yearspro'] == 0)
+    av = read_approximate_value(season - 1).set_index('player_id')['approximate_value']
+    df['last_season_av'] = df['pfr_id'].map(av)
+    rookies = df[df['is_rookie']].copy()
+    if rookies.empty:
+        return df
+    rookies['draft_round'] = rookies['draft_round'].fillna(8)
+    rookies['draft_pick'] = rookies['draft_pick'].fillna(rookies['draft_pick'].max() + 1)
+    return pd.concat([df[~df['is_rookie']], rookies.apply(apply_rookie_av, axis=1)], ignore_index=True)
 
-        return matches, unmatched, nfl_unmapped
 
 def make_processed_madden(load_seasons):
-    frames = {}
-    madden_registry = MaddenRegistry()
-    madden_registry.define_registry()
-    full_unmatched = madden_registry.missed
-    #player_registry = madden_registry.player_registry
-    pre_season_registry = madden_registry.pre_season_registry
-    full_unmatched.to_csv(f'{MADDEN_DIR}/missed/missed.csv', index=False)
-    for season in pre_season_registry.season.unique():
-        frame = pre_season_registry[pre_season_registry.season==season].copy()
-        frames[season] = frame
+    players = load_players()
+    manual = read_manual_matches()
+    frames, missed, unsure = {}, [], []
+    for season in load_seasons:
+        ratings = read_stage_madden_data(season).drop_duplicates()
+        nameless = ratings[ratings['fullname'].isna()]
+        ratings = ratings[ratings['fullname'].notna()].reset_index(drop=True)
+        df = prepare_roster(load_roster(season), players, season)
+        matched, season_unsure = match_season(ratings, df, manual)
+        print(f'{season}: {len(matched)} of {len(ratings)} ratings matched, {len(season_unsure)} unsure pairs')
+
+        rated = ratings.loc[matched.index, RATINGS].assign(player_id=matched)
+        df = add_last_season_av(df, season).merge(rated, on='player_id', how='left')
+        frames[season] = df[['player_id', 'season', 'fullname', 'team', 'high_pos_group', 'position_group', 'position',
+                             'jerseynumber', 'yearspro', 'birthdate', 'age', 'madden_id', 'pfr_id'] + STATIC_COLUMNS
+                            + ['is_rookie', 'last_season_av'] + RATINGS].sort_values('player_id')
+        missed.append(pd.concat([ratings.drop(matched.index), nameless])[MISSED_COLUMNS])
+        unsure.append(season_unsure.join(ratings.add_prefix('madden_'), on='rating').merge(df, on='player_id')[
+            ['season', 'madden_fullname', 'madden_team', 'madden_position', 'madden_overallrating', 'player_id',
+             'fullname', 'team', 'position', 'agrees_on', 'clash']])
+
+    _replace_seasons(f'{MADDEN_DIR}/missed/missed.csv', pd.concat(missed), load_seasons)
+    _replace_seasons(f'{MADDEN_DIR}/unsure_matches.csv', pd.concat(unsure), load_seasons)
     return frames
 
 
-if __name__ == '__main__':
-    #### Rerun w base madden being joined correctly with the new madden_ids right now no madden stats are added
-    #### also need to make sure we add madden stats the the missing category madden stats too
-    a = make_processed_madden(list(range(2001, 2026)))
+def _replace_seasons(path, rows, seasons):
+    """Write `rows` over those seasons' rows in a list file, keeping every other season's."""
+    if Path(path).exists():
+        old = pd.read_csv(path, dtype=str)  # as text, so kept rows are written back unchanged
+        old = old[~old['season'].astype(int).isin(seasons)]
+        rows = pd.concat([old, rows]).sort_values('season', key=lambda s: s.astype(int), kind='stable')
+    rows.to_csv(path, index=False)
