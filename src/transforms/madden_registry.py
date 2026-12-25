@@ -240,6 +240,14 @@ def make_processed_madden(load_seasons):
             ['season', 'madden_fullname', 'madden_team', 'madden_position', 'madden_overallrating', 'player_id',
              'fullname', 'team', 'position', 'agrees_on', 'clash']])
 
-    pd.concat(missed).to_csv(f'{MADDEN_DIR}/missed/missed.csv', index=False)
-    pd.concat(unsure).to_csv(f'{MADDEN_DIR}/unsure_matches.csv', index=False)
+    _replace_seasons(f'{MADDEN_DIR}/missed/missed.csv', pd.concat(missed), load_seasons)
+    _replace_seasons(f'{MADDEN_DIR}/unsure_matches.csv', pd.concat(unsure), load_seasons)
     return frames
+
+
+def _replace_seasons(path, rows, seasons):
+    """Write `rows` over those seasons' rows in a list file, keeping every other season's."""
+    if Path(path).exists():
+        old = pd.read_csv(path, low_memory=False)
+        rows = pd.concat([old[~old['season'].isin(seasons)], rows]).sort_values('season', kind='stable')
+    rows.to_csv(path, index=False)
