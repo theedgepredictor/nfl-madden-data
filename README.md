@@ -78,6 +78,9 @@ data/
 │   ├── raw/       # Original scraped data
 │   ├── stage/     # Standardized formats
 │   ├── processed/ # Integrated with NFL data
+│   ├── manual_matches.csv # Hand-reviewed names the matching rules cannot settle
+│   ├── unsure_matches.csv # Pairs left unmatched, for review
+│   ├── match_counts.csv   # Rated players per season and team, before and after one-to-one matching
 │   └── dataset/   # Final processed datasets
 └── pfr/
     └── approximate_value/  # Player performance metrics

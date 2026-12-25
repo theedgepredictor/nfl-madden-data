@@ -1,0 +1,43 @@
+season,madden_fullname,madden_team,madden_position,madden_overallrating,player_id,fullname,team,position,agrees_on,clash
+2001,Curtis Jackson,FREEAGENT,SS,69.0,00-0019255,Curtis Jackson,NE,WR,"name, age, jersey",False
+2001,Dwight Carter,SF,WR,52.0,00-0019945,Dyshod Carter,CLE,DB,"age, experience",False
+2001,Michael Moore,WAS,RG,51.0,00-0019477,Mookie Moore,DEN,OL,"age, experience, group",False
+2004,Kenny Smith,NO,DT,75.0,00-0021679,Shaun Smith,NO,DT,"team, group",False
+2005,Andrew Williams,SF,ROLB,66.0,00-0022287,Renauld Williams,SF,LB,"team, group",False
+2006,Curtis Martin,NYJ,HB,89.0,00-0021387,Jamar Martin,NYJ,FB,"team, group",False
+2007,Brandon Green,SEA,LE,66.0,00-0021099,Howard Green,SEA,DT,"team, group",False
+2008,Darnell Bing,NYJ,SS,70.0,00-0024316,Darnell Bing,DET,LB,name,False
+2008,Buster Davis,LAC,WR,79.0,00-0025417,Craig Davis,LAC,WR,"team, jersey, group",False
+2010,Mike Williams,WAS,RG,80.0,00-0023452,Mike Williams,SEA,WR,"name, experience",True
+2010,Ty Warren,NE,LE,84.0,00-0020524,Gerard Warren,NE,DE,"team, group",True
+2010,Corey Clark,LAC,RT,59.0,00-0025900,Chris Clark,DEN,T,"jersey, experience, group",True
+2010,Seth Olsen,DEN,C,67.0,00-0027781,Eric Olsen,DEN,G,"team, experience, group",True
+2010,Cody Brown,ARI,LOLB,65.0,00-0027362,Cornelius Brown,IND,DB,"age, experience",False
+2011,Michael Johnson,NYG,SS,75.0,00-0027044,Michael Johnson,CIN,DE,name,False
+2011,Edgar Jones,WAS,LOLB,60.0,00-0024714,Edgar Jones,BAL,TE,name,False
+2011,Jason Williams,CAR,LOLB,68.0,00-0027043,Jason Williams,CAR,OLB,"name, team, group",False
+2011,Jason Williams,CAR,LOLB,63.0,00-0027043,Jason Williams,CAR,OLB,"name, team, group",False
+2011,Tank Johnson,CIN,DT,77.0,00-0027044,Michael Johnson,CIN,DE,"team, group",False
+2011,Jason Williams,CAR,LOLB,68.0,00-0026295,Thomas Williams,CAR,MLB,"team, group",False
+2011,Jason Williams,CAR,LOLB,63.0,00-0026295,Thomas Williams,CAR,MLB,"team, group",False
+2012,Kyle Miller,IND,FB,55.0,00-0028415,Kyle Miller,MIA,TE,name,False
+2012,David Johnson,PIT,FB,76.0,00-0028841,Will Johnson,PIT,FB,"team, group",False
+2013,Brian Smith,BUF,MLB,61.0,00-0028750,Brandon Smith,BUF,CB,"team, experience",False
+2013,Steven Baker,KC,LT,56.0,00-0029177,Sean Baker,ATL,DB,"age, experience",False
+2013,Robert Griffin,IND,RG,61.0,00-0029857,Ryan Griffin,NO,QB,"age, experience",False
+2013,Jeff Adams,MIA,RT,64.0,00-0030226,Johnny Adams,BUF,DB,"age, experience",False
+2013,Joe Adams,CAR,WR,64.0,00-0030226,Johnny Adams,BUF,DB,"age, experience",False
+2013,Keenan Robinson,WAS,MLB,60.0,00-0030348,Khiry Robinson,NO,RB,"age, experience",False
+2013,Ross Ventrone,PIT,CB,64.0,00-0023316,Raymond Ventrone,SF,SS,"jersey, group",True
+2013,Nicholas Williams,PIT,RE,63.0,00-0029848,Nick Williams,WAS,WR,"age, experience",False
+2013,Justin Brown,PIT,WR,62.0,00-0030300,Jaron Brown,ARI,WR,"age, experience, group",False
+2014,Johnny Adams,IND,CB,63.0,00-0022247,Mike Adams,IND,SS,"team, group",False
+2014,Will Smith,DAL,ROLB,66.0,00-0030968,Keith Smith,DAL,LB,"team, group",False
+2015,Jemea Thomas,TEN,CB,66.0,00-0028081,Josh Thomas,IND,CB,"jersey, group",False
+2018,Marquess Wilson,PHI,WR,73.0,00-0034703,Tim Wilson,PHI,WR,"team, group",True
+2020,Davion Davis,MIN,WR,63.0,00-0035978,Quartney Davis,MIN,WR,"age, team, group",False
+2021,Alex Brown,DET,CB,61.0,00-0036529,Shakur Brown,DET,DB,"team, group",True
+2023,Jamarco Jones,TEN,RG,64.0,00-0033659,Joseph Jones,TEN,LB,"team, experience",False
+2023,Jamarco Jones,TEN,RG,64.0,00-0035997,Julian Good-Jones,WAS,OL,"age, group",False
+2023,Chase Allen,CHI,TE,63.0,00-0037379,Christopher Allen,DEN,LB,"age, experience",False
+2023,Jonah Tavai,SEA,RE,62.0,00-0039012,Justus Tavai,NE,DL,"experience, group",False
