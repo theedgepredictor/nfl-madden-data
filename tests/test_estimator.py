@@ -26,6 +26,9 @@ def test_every_rostered_player_is_rated_and_says_how():
         assert df['overallrating'].notna().all()
         assert not df[ATTRIBUTES].isna().any().any()
         assert set(df['rating_source']) == {'madden', 'estimated'}
+        given = processed.set_index('player_id')['speed']
+        marked = df.set_index('player_id')['estimated_skills'].str.split(',').apply(lambda names: 'speed' in names)
+        assert marked.sort_index().equals(given.isna().sort_index().rename(marked.name))
         assert set(df['rating_method']) <= {'madden', 'last_rating_plus_age', 'group_average'}
         real = processed.set_index('player_id')['overallrating'].dropna()
         kept = df[df['rating_source'] == 'madden'].set_index('player_id')['overallrating']

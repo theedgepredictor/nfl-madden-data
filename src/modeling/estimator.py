@@ -99,8 +99,11 @@ def make_dataset_madden(load_seasons):
     frames = {}
     for season in load_seasons:
         df = fill_new_skills(estimate_season(history, season), history)
+        # names the skills Madden did not give this player, whether or not the overall rating is real
+        missing = history.loc[df.index, ATTRIBUTES].isna() & df[ATTRIBUTES].notna()
+        df['estimated_skills'] = [','.join(missing.columns[row]) for row in missing.to_numpy()]
         df[ATTRIBUTES] = df[ATTRIBUTES].round()
         for column in ['archetype', 'runningstyle']:
             df[column] = df[column].astype('Int64')
-        frames[season] = df[META + list(MADDEN_ATTRIBUTE_MAP) + ['rating_source', 'rating_method']].reset_index(drop=True)
+        frames[season] = df[META + list(MADDEN_ATTRIBUTE_MAP) + ['rating_source', 'rating_method', 'estimated_skills']].reset_index(drop=True)
     return frames
