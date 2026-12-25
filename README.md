@@ -21,7 +21,7 @@ This project provides a robust pipeline for collecting, processing, and analyzin
 ### Madden Data Processing
 
 1. **Raw Data Collection**
-   - Source: maddenratings.weebly.com
+   - Source: maddenratings.net (launch ratings; add a season by hand with `python madden_runner.py 2026 --download`)
    - Automated scraping and data extraction
    - Raw player ratings and attributes
 
@@ -52,7 +52,7 @@ This project provides a robust pipeline for collecting, processing, and analyzin
 
 ### Prerequisites
 ```bash
-python 3.8+
+python 3.12
 pip
 streamlit
 pandas
@@ -78,6 +78,9 @@ data/
 │   ├── raw/       # Original scraped data
 │   ├── stage/     # Standardized formats
 │   ├── processed/ # Integrated with NFL data
+│   ├── manual_matches.csv # Hand-reviewed names the matching rules cannot settle
+│   ├── unsure_matches.csv # Pairs left unmatched, for review
+│   ├── match_counts.csv   # Rated players per season and team, before and after one-to-one matching
 │   └── dataset/   # Final processed datasets
 └── pfr/
     └── approximate_value/  # Player performance metrics
@@ -86,7 +89,7 @@ data/
 ## 🔗 Links
 
 - [Live Application](https://nfl-madden-app.streamlit.app/)
-- [Data Source](https://maddenratings.weebly.com)
+- [Data Source](https://www.maddenratings.net)
 
 ## TODO List
 

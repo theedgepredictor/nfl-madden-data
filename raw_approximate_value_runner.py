@@ -1,51 +1,28 @@
-import os
-
 import pandas as pd
-from nfl_data_loader.utils.utils import get_seasons_to_update, find_year_for_season
+from nfl_data_loader.utils.utils import find_year_for_season
 
-from src.extracts.pfr import get_approximate_values
-
-approximate_value_meta = {
-    "name":'approximate_value',
-    "start_season": 2000,
-    "raw_obj": get_approximate_values
-    }
-FEATURE_STORE_METAS = [
-    approximate_value_meta
-]
+from src.extracts.approximate_value import (AV_DIR, FIRST_WORKED_OUT_SEASON, NFLVERSE, TRAIN_FROM, load_games,
+                                            read_approximate_value, season_is_complete, train, work_out_season)
 
 
-
-def raw_pfr_runner():
+def approximate_value_runner():
     """
-    At the start of a new season we will pull the previous year's rosters to get the approximate values. Acts as an
-    initial rating for the next season for the player. Rookie and missing player av's will be imputed using a KNNImputer in a later step.
-
-    :return:
+    Work out AV for every finished season from 2025 that has none yet. A season's AV is the previous-season input
+    for the next one, so a season still being played is left alone.
     """
-    root_path = './data/pfr'
-    for fs_meta_obj in FEATURE_STORE_METAS:
-        feature_store_name = fs_meta_obj['name']
-        start_season = fs_meta_obj['start_season']
-        ## Determine pump mode
-        update_seasons = get_seasons_to_update(root_path, feature_store_name)
-        current_season = find_year_for_season()
-        skip_raw = False
-        if len(update_seasons) == 1 and update_seasons[0] == current_season:
-            try:
-                a = pd.read_csv(f"{root_path}/{feature_store_name}/{update_seasons[0]}.csv")
-                print('Approximate Value Data Up to Date Skipping Raw...')
-                skip_raw = True
-
-            except Exception as e:
-                skip_raw = False # File does not exist yet
-                update_seasons = [update_seasons[0]-1, update_seasons[0]]
-        if not skip_raw:
-            frames = fs_meta_obj['raw_obj'](update_seasons)
-            for season, df in frames.items():
-                df.to_csv(f"{root_path}/{feature_store_name}/{season}.csv", index=False)
-
+    games = load_games()
+    todo = [season for season in range(FIRST_WORKED_OUT_SEASON, find_year_for_season() + 1)
+            if season_is_complete(games, season) and read_approximate_value(season).empty]
+    if not todo:
+        print('Approximate value up to date')
+        return
+    players = pd.read_parquet(f'{NFLVERSE}/players/players.parquet', columns=['gsis_id', 'pfr_id'])
+    model = train(range(TRAIN_FROM, FIRST_WORKED_OUT_SEASON), games, players)
+    for season in todo:
+        path = AV_DIR / f'{season}.csv'
+        saved = pd.read_csv(path) if path.exists() else None
+        work_out_season(model, season, games, players, saved).to_csv(path, index=False)
 
 
 if __name__ == '__main__':
-    raw_pfr_runner()
+    approximate_value_runner()
