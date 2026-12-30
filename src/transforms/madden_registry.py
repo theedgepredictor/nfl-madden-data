@@ -233,7 +233,8 @@ def make_processed_madden(load_seasons):
         ratings = read_stage_madden_data(season).drop_duplicates()
         nameless = ratings[ratings['fullname'].isna()]
         ratings = ratings[ratings['fullname'].notna()].reset_index(drop=True)
-        df = prepare_roster(load_roster(season), players, season)
+        roster = load_roster(season)
+        df = prepare_roster(roster, players, season)
         matched, season_unsure = match_season(ratings, df, manual)
         print(f'{season}: {len(matched)} of {len(ratings)} ratings matched, {len(season_unsure)} unsure pairs')
 
@@ -242,6 +243,9 @@ def make_processed_madden(load_seasons):
         frames[season] = df[['player_id', 'season', 'fullname', 'team', 'high_pos_group', 'position_group', 'position',
                              'jerseynumber', 'yearspro', 'birthdate', 'age', 'madden_id', 'pfr_id'] + STATIC_COLUMNS
                             + ['is_rookie', 'last_season_av'] + RATINGS].sort_values('player_id')
+        missing = ~roster['player_id'].isin(frames[season]['player_id'])
+        if missing.any():
+            raise ValueError(f"Nothing saved. {season} lost {missing.sum()} rostered player(s) during processing")
         missed.append(pd.concat([ratings.drop(matched.index), nameless])[MISSED_COLUMNS])
         unsure.append(season_unsure.join(ratings.add_prefix('madden_'), on='rating').merge(df, on='player_id')[
             ['season', 'madden_fullname', 'madden_team', 'madden_position', 'madden_overallrating', 'player_id',

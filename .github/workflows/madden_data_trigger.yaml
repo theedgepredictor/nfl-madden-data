@@ -3,7 +3,7 @@ name: Feature Store Data trigger
 
 on:
   schedule:
-    - cron: "0 6 */2 8,9 *" # runs every other day in August and September at 6 AM
+    - cron: "0 6 * 1,2,8-12 *"
   workflow_dispatch:
 
 jobs:
@@ -30,8 +30,8 @@ jobs:
 
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add -A
-          git commit -m "$COMMIT_MESSAGE" -a
+          git add data/
+          git diff --cached --quiet || git commit -m "$COMMIT_MESSAGE"
 
       - name: push changes
         uses: ad-m/github-push-action@master

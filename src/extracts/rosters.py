@@ -17,4 +17,7 @@ def load_roster(season):
     df['position'] = df['position'].replace('SPEC', None).fillna(df['depth_chart_position'])
     df['position_group'] = df['position'].map(POSITION_MAPPER)
     df['high_pos_group'] = df['position_group'].map(HIGH_POSITION_MAPPER)
-    return df[df['player_id'].fillna('') != ''].drop_duplicates('player_id').reset_index(drop=True)
+    identified = df['player_id'].fillna('') != ''
+    if not identified.all():
+        print(f"{season}: {(~identified).sum()} roster rows without a Player ID excluded from matching")
+    return df[identified].drop_duplicates('player_id').reset_index(drop=True)

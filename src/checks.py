@@ -14,6 +14,8 @@ def check_dataset(dataset, games, rosters, today=None):
     failures = []
     if dataset['overallrating'].isna().any():
         failures.append(f"{dataset['overallrating'].isna().sum()} rostered players have no rating")
+    if not dataset['overallrating'].dropna().between(0, 99).all():
+        failures.append('Overall ratings outside 0-99')
     keys = ['season', 'player_id']
     left_out = ~pd.MultiIndex.from_frame(rosters[keys]).isin(pd.MultiIndex.from_frame(dataset[keys]))
     if left_out.any():
