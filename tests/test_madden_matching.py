@@ -1,4 +1,5 @@
 import pandas as pd
+import pytest
 
 from src.transforms import madden_registry
 from src.transforms.madden_registry import match_season
@@ -80,6 +81,14 @@ def test_no_results_and_a_new_season_do_not_fail(monkeypatch, tmp_path):
     frame = madden_registry.make_processed_madden([2030])[2030]
     assert frame['overallrating'].isna().tolist() == [True]
     assert frame['age'].tolist() == [22]
+
+    # A player lost before estimation would also be missing from the processed coverage check.
+    source = pd.concat([nflverse, nflverse.assign(player_id='b')], ignore_index=True)
+    monkeypatch.setattr(madden_registry, 'load_roster', lambda season: source)
+    prepare = madden_registry.prepare_roster
+    monkeypatch.setattr(madden_registry, 'prepare_roster', lambda *args: prepare(*args).head(1).copy())
+    with pytest.raises(ValueError, match='2030.*1 rostered player'):
+        madden_registry.make_processed_madden([2030])
 
 
 def test_committed_files_have_one_row_per_player_and_one_player_per_madden_id():

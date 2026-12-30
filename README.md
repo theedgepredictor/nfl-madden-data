@@ -58,7 +58,7 @@ The build works in a copy of `data/madden`, checks it, and replaces the saved fi
 
 ## Automation
 
-- `.github/workflows/madden_data_trigger.yaml`: at 06:00 UTC every other day in August and September, or by hand; runs the Madden build and commits the data to `main`. It does not download ratings.
+- `.github/workflows/madden_data_trigger.yaml`: at 06:00 UTC daily from August through February, or by hand; runs the Madden build and commits the data to `main`. It does not download ratings.
 - `.github/workflows/tests.yaml`: runs `pytest` on pull requests.
 
 ## Related repositories

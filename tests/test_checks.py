@@ -24,6 +24,7 @@ def test_good_data_passes():
 
 @pytest.mark.parametrize('breaks, message', [
     (lambda d: d.assign(overallrating=d['overallrating'].where(d.index > 0)), 'no rating'),
+    (lambda d: d.assign(overallrating=100), 'outside 0-99'),
     (lambda d: d.assign(madden_id=d['madden_id'].where(d.index > 0, 'p1')), 'share a Madden id'),
     (lambda d: pd.concat([d, d.head(1)]), 'repeated season'),
     (lambda d: d.iloc[1:], 'real ratings'),

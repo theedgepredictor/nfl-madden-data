@@ -33,7 +33,7 @@ streamlit run app.py                 # needs streamlit, not in requirements.txt
 - `data/madden/manual_matches.csv` is the hand-edited file. A blank `season` applies to every season; a blank `player_id` blocks a wrong match. Rebuild the affected seasons afterwards.
 - Save new data through `madden_runner.py`, so `src/checks.py` runs.
 - The opener defaults to September 5 unless listed in `NFL_SEASON_OPENERS` in `src/transforms/madden_registry.py`.
-- A scheduled job commits `data/` to `main` in August and September.
+- See [Automation](README.md#automation) for the scheduled refresh.
 
 ## Conventions
 
