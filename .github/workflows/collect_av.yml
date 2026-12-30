@@ -1,0 +1,45 @@
+name: Collect prior-season AV
+on:
+  schedule:
+    - cron: '43 11 1 4 *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collect-prior-av
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Check target
+        id: target
+        run: |
+          season=$(($(date -u +%Y) - 1))
+          file="data/pfr/approximate_value/$season.csv"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          if [ ! -e "$file" ]; then echo "needed=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Collect and validate all teams
+        if: steps.target.outputs.needed == 'true'
+        env:
+          FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
+        run: python raw_approximate_value_runner.py
+      - uses: actions/upload-artifact@v4
+        if: steps.target.outputs.needed == 'true'
+        with:
+          name: validated-season-av
+          path: ${{ steps.target.outputs.file }}
+          if-no-files-found: error

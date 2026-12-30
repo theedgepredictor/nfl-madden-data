@@ -47,7 +47,7 @@ pip install -r requirements.txt
 
 | Task | Command |
 |---|---|
-| AV from saved roster pages | `python raw_approximate_value_runner.py <folder>` |
+| Collect the prior season with Firecrawl | `python raw_approximate_value_runner.py` |
 | Build the current season and any missing dataset | `python madden_runner.py` |
 | Rebuild named seasons, for example after a manual match | `python madden_runner.py 2025 2026` |
 | Download a new season's ratings, then build it | `python madden_runner.py 2026 --download` |
@@ -55,6 +55,14 @@ pip install -r requirements.txt
 | App (install `streamlit` first; it is not in `requirements.txt`) | `streamlit run app.py` |
 
 The build works in a copy of `data/madden`, checks it, and replaces the saved files only if every check passes.
+
+## Annual AV collection
+
+On April 1 at 11:43 UTC, **Collect prior-season AV** requests the previous NFL season from PFR through Firecrawl. The job runs only on main. The first target after the 2026 season is 2026 in April 2027. Collection uses the Actions secret `FIRECRAWL_API_KEY` and can consume credits. A saved season is skipped. Manual runs before March are rejected by the runner.
+
+Check the validated-season-av artifact against the season roster before adding the CSV to `data/pfr/approximate_value/` by pull request. The job cannot push. Review player IDs, team counts, transfers and missing participants. Partial teams, bad IDs, unknown AV and conflicting rows fail collection. Repeated identical team rows count once. Keep the previous files on failure, investigate the reported team and retry after correcting the cause. Never delete an existing source to force collection.
+
+Historical input stays intact. The reader excludes ambiguous totals and reports the number of affected IDs. A blank prior AV is unknown. Rebuild the following season with the Madden runner after accepting a correction.
 
 ## Automation
 
