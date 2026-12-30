@@ -1,12 +1,19 @@
-"""Approximate value (AV). Seasons through 2024 are Pro Football Reference's saved values.
-Later seasons are worked out here from nflverse snaps, stats and team points, because that site blocks bots."""
+"""Approximate value (AV): Pro Football Reference's values. That site blocks bots, so roster pages are saved
+by hand in a browser and read from disk here."""
+import re
 from pathlib import Path
 
 import pandas as pd
+from bs4 import BeautifulSoup
 from sklearn.ensemble import HistGradientBoostingRegressor
+
 
 AV_DIR = Path(__file__).resolve().parents[2] / 'data' / 'pfr' / 'approximate_value'
 NFLVERSE = 'https://github.com/nflverse/nflverse-data/releases/download'
+TEAMS = ['kan', 'jax', 'car', 'rav', 'buf', 'min', 'det', 'atl', 'nwe', 'was', 'cin', 'nor', 'sfo', 'ram', 'nyg',
+         'den', 'cle', 'clt', 'oti', 'nyj', 'htx', 'tam', 'mia', 'pit', 'phi', 'gnb', 'chi', 'dal', 'crd', 'sdg',
+         'sea', 'rai']
+
 FIRST_WORKED_OUT_SEASON = 2025
 TRAIN_FROM = 2012  # first season with snap counts
 
@@ -39,7 +46,6 @@ def read_approximate_value(season, av_dir=AV_DIR):
 
 def load_games():
     return pd.read_parquet(f'{NFLVERSE}/schedules/games.parquet')
-
 
 def season_is_complete(games, season):
     regular = games[(games['season'] == season) & (games['game_type'] == 'REG')]
@@ -111,3 +117,5 @@ def work_out_season(model, season, games, players, saved=None):
         out = pd.concat([out, rest.reindex(columns=out.columns)], ignore_index=True)
     out['source'] = 'worked_out'
     return out
+
+
