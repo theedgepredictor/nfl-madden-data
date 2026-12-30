@@ -1,10 +1,8 @@
-"""Approximate value (AV): Pro Football Reference's values. That site blocks bots, so roster pages are saved
-by hand in a browser and read from disk here."""
-import re
+"""PFR team stints and player-season totals. Missing AV is distinct from zero."""
+import warnings
 from pathlib import Path
 
 import pandas as pd
-from bs4 import BeautifulSoup
 from sklearn.ensemble import HistGradientBoostingRegressor
 
 
@@ -32,6 +30,30 @@ PFR_TEAMS = {'ARI': 'crd', 'ATL': 'atl', 'BAL': 'rav', 'BUF': 'buf', 'CAR': 'car
              'SF': 'sfo', 'TB': 'tam', 'TEN': 'oti', 'WAS': 'was'}
 
 
+def clean_rows(df, season, strict=False):
+    """Count each team stint once. Exclude the whole player when a total is ambiguous."""
+    rows = df[['player_id', 'name', 'team', 'season', 'approximate_value']].reset_index(drop=True)
+    ids = rows.player_id.astype('string').str.strip()
+    wrapped = ids.str.extract(r"^(?:/players/)?([A-Za-z])/([A-Za-z0-9.'_-]+[0-9]{2})(?:[.]htm)?$")
+    same_letter = wrapped[0].str.upper().eq(wrapped[1].str[0].str.upper()).fillna(False)
+    rows['player_id'] = ids.mask(same_letter, wrapped[1])
+    av = pd.to_numeric(rows.approximate_value, errors='coerce')
+    rows['approximate_value'] = av
+    valid = (rows.player_id.str.fullmatch(r"[A-Za-z][A-Za-z0-9.'_-]{2,7}[0-9]{2}", na=False)
+             & rows.season.eq(season) & rows.team.astype('string').str.fullmatch('[a-zA-Z]{2,3}', na=False)
+             & rows.name.astype('string').str.strip().fillna('').ne('') & av.mod(1).eq(0))
+    if not valid.all() and strict:
+        raise ValueError(f'{season}: {(~valid).sum()} invalid AV rows')
+    rows = rows.drop_duplicates()
+    conflict = rows.duplicated(['player_id', 'team'], keep=False) | rows.groupby('player_id').name.transform('nunique').gt(1)
+    if conflict.any() and strict:
+        raise ValueError(f'{season}: conflicting AV rows')
+    bad = rows.loc[conflict | ~valid.loc[rows.index], 'player_id']
+    if len(bad):
+        warnings.warn(f'{season}: excluding invalid or conflicting AV records for {bad.nunique(dropna=False)} IDs')
+    return rows[~rows.player_id.isin(bad)]
+
+
 def read_approximate_value(season, av_dir=AV_DIR):
     """Saved AV, one row per player. Empty when the file is missing or all zeros."""
     path = Path(av_dir) / f'{season}.csv'
@@ -41,6 +63,9 @@ def read_approximate_value(season, av_dir=AV_DIR):
     df = pd.read_csv(path)
     if df['approximate_value'].fillna(0).eq(0).all():
         return empty
+    # Firecrawl began in 2025. Older source files include legacy player IDs.
+    if 'team' in df and season >= FIRST_WORKED_OUT_SEASON:
+        df = clean_rows(df, season)
     return df.groupby('player_id', as_index=False)['approximate_value'].sum()
 
 

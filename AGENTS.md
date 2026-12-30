@@ -16,7 +16,7 @@ Python 3.12.
 ```bash
 pip install -r requirements.txt
 pytest
-python raw_approximate_value_runner.py <folder>   # AV from roster pages saved in a browser
+python raw_approximate_value_runner.py   # paid collection; see README before running
 python madden_runner.py              # current season and any missing dataset
 python madden_runner.py 2025 2026    # rebuild named seasons
 streamlit run app.py                 # needs streamlit, not in requirements.txt
@@ -29,7 +29,7 @@ streamlit run app.py                 # needs streamlit, not in requirements.txt
 - Do not hand edit generated files:
   - `raw/`, `stage/`: written by `--download`
   - `processed/`, `dataset/`, `unsure_matches.csv`, `missed/missed.csv`: written by `madden_runner.py`
-  - `data/pfr/approximate_value/`: 2024 and earlier are saved source data; later seasons are written by the AV runner from roster pages saved by hand
+  - `data/pfr/approximate_value/`: saved sources. See [Annual AV collection](README.md#annual-av-collection) before collecting or accepting new values.
 - `data/madden/manual_matches.csv` is the hand-edited file. A blank `season` applies to every season; a blank `player_id` blocks a wrong match. Rebuild the affected seasons afterwards.
 - Save new data through `madden_runner.py`, so `src/checks.py` runs.
 - The opener defaults to September 5 unless listed in `NFL_SEASON_OPENERS` in `src/transforms/madden_registry.py`.
