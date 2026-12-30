@@ -5,12 +5,31 @@ from pathlib import Path
 
 import pandas as pd
 from bs4 import BeautifulSoup
+from sklearn.ensemble import HistGradientBoostingRegressor
+
 
 AV_DIR = Path(__file__).resolve().parents[2] / 'data' / 'pfr' / 'approximate_value'
 NFLVERSE = 'https://github.com/nflverse/nflverse-data/releases/download'
 TEAMS = ['kan', 'jax', 'car', 'rav', 'buf', 'min', 'det', 'atl', 'nwe', 'was', 'cin', 'nor', 'sfo', 'ram', 'nyg',
          'den', 'cle', 'clt', 'oti', 'nyj', 'htx', 'tam', 'mia', 'pit', 'phi', 'gnb', 'chi', 'dal', 'crd', 'sdg',
          'sea', 'rai']
+
+FIRST_WORKED_OUT_SEASON = 2025
+TRAIN_FROM = 2012  # first season with snap counts
+
+STATS = ['passing_yards', 'passing_tds', 'passing_interceptions', 'sacks_suffered', 'passing_epa', 'rushing_yards',
+         'rushing_tds', 'rushing_epa', 'receptions', 'receiving_yards', 'receiving_tds', 'receiving_epa',
+         'def_tackles_solo', 'def_tackle_assists', 'def_sacks', 'def_qb_hits', 'def_interceptions',
+         'def_pass_defended', 'def_tackles_for_loss', 'def_fumbles_forced', 'def_tds', 'fg_made', 'fg_att', 'pat_made']
+POSITIONS = ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'K', 'P', 'LS']
+POSITION_GROUPS = {'C': 'OL', 'G': 'OL', 'T': 'OL', 'OT': 'OL', 'OG': 'OL', 'DE': 'DL', 'DT': 'DL', 'NT': 'DL',
+                   'OLB': 'LB', 'ILB': 'LB', 'MLB': 'LB', 'CB': 'DB', 'S': 'DB', 'FS': 'DB', 'SS': 'DB', 'FB': 'RB'}
+# nflverse team codes to the Pro Football Reference codes the saved files use
+PFR_TEAMS = {'ARI': 'crd', 'ATL': 'atl', 'BAL': 'rav', 'BUF': 'buf', 'CAR': 'car', 'CHI': 'chi', 'CIN': 'cin',
+             'CLE': 'cle', 'DAL': 'dal', 'DEN': 'den', 'DET': 'det', 'GB': 'gnb', 'HOU': 'htx', 'IND': 'clt',
+             'JAX': 'jax', 'KC': 'kan', 'LA': 'ram', 'LAC': 'sdg', 'LV': 'rai', 'MIA': 'mia', 'MIN': 'min',
+             'NE': 'nwe', 'NO': 'nor', 'NYG': 'nyg', 'NYJ': 'nyj', 'PHI': 'phi', 'PIT': 'pit', 'SEA': 'sea',
+             'SF': 'sfo', 'TB': 'tam', 'TEN': 'oti', 'WAS': 'was'}
 
 
 def read_approximate_value(season, av_dir=AV_DIR):
@@ -28,51 +47,75 @@ def read_approximate_value(season, av_dir=AV_DIR):
 def load_games():
     return pd.read_parquet(f'{NFLVERSE}/schedules/games.parquet')
 
-
-def parse_roster(html):
-    """Season, team and player rows of one saved roster page, whatever the file is called."""
-    # the site ships the table inside an HTML comment
-    soup = BeautifulSoup(html.replace('<!--', '').replace('-->', ''), 'html.parser')
-    canonical = soup.find('link', rel='canonical')
-    found = re.search(r'/teams/(\w+)/(\d{4})_roster\.htm', canonical.get('href', '') if canonical else '')
-    table = soup.find('table', id='roster')
-    if not found or table is None:
-        raise ValueError('not a saved team roster page')
-    team, season = found.group(1), int(found.group(2))
-    rows = []
-    for tr in table.find_all('tr'):
-        player = tr.find('td', {'data-stat': 'player'})
-        if player is None:
-            continue
-        link = player.find('a')
-        name = player.get_text(strip=True)
-        if link is None and name == 'Team Total':
-            continue
-        av = tr.find('td', {'data-stat': 'av'})
-        if av is None:
-            raise ValueError(f'no AV column for {team} {season}')
-        rows.append({'player_id': link['href'].split('/')[-1].replace('.htm', '') if link else None, 'name': name,
-                     'team': team, 'season': season, 'approximate_value': int(av.get_text(strip=True) or 0)})
-    if not rows:
-        raise ValueError(f'no players for {team} {season}')
-    return season, team, rows
+def season_is_complete(games, season):
+    regular = games[(games['season'] == season) & (games['game_type'] == 'REG')]
+    return len(regular) > 0 and regular['home_score'].notna().all()
 
 
-def read_roster_pages(folder):
-    """One frame per season from a folder of saved pages. Every season needs all 32 teams."""
-    seasons = {}
-    for path in sorted(Path(folder).glob('*.htm*')):
-        try:
-            season, team, rows = parse_roster(path.read_text(encoding='utf-8'))
-        except ValueError as error:
-            raise ValueError(f'{path.name}: {error}') from error
-        seasons.setdefault(season, {})[team] = rows
-    if not seasons:
-        raise ValueError(f'no saved pages in {folder}')
-    frames = {}
-    for season, teams in seasons.items():
-        missing = [t for t in TEAMS if t not in teams]
-        if missing:
-            raise ValueError(f'{season} is missing {", ".join(missing)}')
-        frames[season] = pd.DataFrame([row for team in TEAMS for row in teams[team]])
-    return frames
+def season_features(season, games, players):
+    """One row per player who took a snap in the regular season, indexed by Pro Football Reference id."""
+    g = games[(games['season'] == season) & (games['game_type'] == 'REG') & games['home_score'].notna()]
+    columns = ['team', 'pf', 'pa']
+    teams = pd.concat([g[['home_team', 'home_score', 'away_score']].set_axis(columns, axis=1),
+                       g[['away_team', 'away_score', 'home_score']].set_axis(columns, axis=1)]).groupby('team').mean()
+
+    snaps = pd.read_parquet(f'{NFLVERSE}/snap_counts/snap_counts_{season}.parquet')
+    snaps = snaps[(snaps['game_type'] == 'REG') & snaps['pfr_player_id'].notna()].sort_values('week')
+    snaps['started'] = ((snaps['offense_pct'] >= .5) | (snaps['defense_pct'] >= .5)).astype(int)
+    rows = snaps.groupby('pfr_player_id').agg(
+        name=('player', 'last'), team=('team', 'last'), position=('position', 'last'), games=('game_id', 'nunique'),
+        starts=('started', 'sum'), offense=('offense_snaps', 'sum'), defense=('defense_snaps', 'sum'),
+        special=('st_snaps', 'sum')).rename_axis('player_id').reset_index()
+    rows = rows.merge(teams, left_on='team', right_index=True, how='left')
+
+    ids = players[['pfr_id', 'gsis_id']].dropna().drop_duplicates('pfr_id')
+    rows = rows.merge(ids, left_on='player_id', right_on='pfr_id', how='left')
+    stats = pd.read_parquet(f'{NFLVERSE}/stats_player/stats_player_reg_{season}.parquet')
+    stats = stats.drop_duplicates('player_id').rename(columns={'player_id': 'gsis_id'})
+    stats = stats.reindex(columns=['gsis_id'] + STATS)
+    rows = rows.merge(stats, on='gsis_id', how='left')
+    rows[STATS] = rows[STATS].fillna(0)
+    rows['season'] = season
+    return rows
+
+
+def _matrix(rows):
+    x = rows[['games', 'starts', 'offense', 'defense', 'special', 'pf', 'pa'] + STATS].astype(float)
+    group = rows['position'].replace(POSITION_GROUPS)
+    for position in POSITIONS:
+        x[f'is_{position}'] = (group == position).astype(float)
+    return x
+
+
+def train(seasons, games, players, av_dir=AV_DIR):
+    frames = []
+    for season in seasons:
+        rows = season_features(season, games, players)
+        av = read_approximate_value(season, av_dir).set_index('player_id')['approximate_value']
+        rows['av'] = rows['player_id'].map(av)
+        frames.append(rows[rows['av'].notna()])
+    data = pd.concat(frames, ignore_index=True)
+    model = HistGradientBoostingRegressor(max_iter=300, learning_rate=.05, min_samples_leaf=25, random_state=0)
+    return model.fit(_matrix(data), data['av'].astype(float))
+
+
+def predict(model, rows):
+    return pd.Series(model.predict(_matrix(rows)), index=rows.index).clip(lower=0).round().astype(int)
+
+
+def work_out_season(model, season, games, players, saved=None):
+    """AV for one season, in the saved files' format plus a `source` column.
+    Players already in `saved` who took no snap are kept, with 0."""
+    rows = season_features(season, games, players)
+    out = pd.DataFrame({'player_id': rows['player_id'], 'name': rows['name'],
+                        'team': rows['team'].map(PFR_TEAMS).fillna(rows['team']), 'season': season,
+                        'approximate_value': predict(model, rows)})
+    if saved is not None:
+        rest = saved[~saved['player_id'].isin(out['player_id'])]
+        rest = rest[rest['player_id'].isna() | ~rest['player_id'].duplicated()].copy()
+        rest['approximate_value'] = 0
+        out = pd.concat([out, rest.reindex(columns=out.columns)], ignore_index=True)
+    out['source'] = 'worked_out'
+    return out
+
+

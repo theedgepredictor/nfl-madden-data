@@ -35,10 +35,6 @@ Dataset rows carry `player_id`, `madden_id`, `pfr_id`, name, position, team, `la
 
 A season's estimates use only that season and earlier ones. The exception is a skill that no season so far had, which is taken from the first later season that has it.
 
-Pro Football Reference blocks bots, so AV for a new season is read from roster pages you save yourself. Open each team's `https://www.pro-football-reference.com/teams/<team>/<season>_roster.htm` (team codes are in `src/extracts/approximate_value.py`), save the page into one folder outside this repository, then run the AV command below. File names do not matter; all 32 teams are required. Then rebuild the next season's dataset, which uses these values.
-
-`2025.csv` holds model estimates (`source` is `worked_out`) until it is replaced this way.
-
 ## Running
 
 Python 3.12. No environment variables are needed.

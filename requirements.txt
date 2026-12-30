@@ -9,3 +9,4 @@ beautifulsoup4==4.12.3
 rapidfuzz==4.0.1
 scikit-learn==1.10.0
 pytest==9.2.0
+firecrawl-py
