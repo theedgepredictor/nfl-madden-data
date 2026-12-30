@@ -8,7 +8,7 @@ Madden player ratings for the 2001 to 2026 NFL seasons, matched to NFL players a
 
 - Madden launch ratings from [maddenratings.net](https://www.maddenratings.net)
 - [nflverse](https://github.com/nflverse/nflverse-data): rosters, players, schedules, snap counts, season stats
-- Pro Football Reference approximate value (saved files, seasons through 2024)
+- Pro Football Reference approximate value (saved files)
 - [nfl-data-loader](https://github.com/theedgepredictor/nfl-data-loader): player and combine data, mappings, season helpers
 
 ## Data layout
@@ -35,7 +35,9 @@ Dataset rows carry `player_id`, `madden_id`, `pfr_id`, name, position, team, `la
 
 A season's estimates use only that season and earlier ones. The exception is a skill that no season so far had, which is taken from the first later season that has it.
 
-From 2025, AV is worked out here by a model trained on the saved 2012-2024 values and nflverse snaps, stats and team points. Those files have a `source` column set to `worked_out`.
+Pro Football Reference blocks bots, so AV for a new season is read from roster pages you save yourself. Open each team's `https://www.pro-football-reference.com/teams/<team>/<season>_roster.htm` (team codes are in `src/extracts/approximate_value.py`), save the page into one folder outside this repository, then run the AV command below. File names do not matter; all 32 teams are required. Then rebuild the next season's dataset, which uses these values.
+
+`2025.csv` holds model estimates (`source` is `worked_out`) until it is replaced this way.
 
 ## Running
 
@@ -49,7 +51,7 @@ pip install -r requirements.txt
 
 | Task | Command |
 |---|---|
-| AV for finished seasons that have none | `python raw_approximate_value_runner.py` |
+| AV from saved roster pages | `python raw_approximate_value_runner.py <folder>` |
 | Build the current season and any missing dataset | `python madden_runner.py` |
 | Rebuild named seasons, for example after a manual match | `python madden_runner.py 2025 2026` |
 | Download a new season's ratings, then build it | `python madden_runner.py 2026 --download` |
@@ -60,7 +62,7 @@ The build works in a copy of `data/madden`, checks it, and replaces the saved fi
 
 ## Automation
 
-- `.github/workflows/madden_data_trigger.yaml`: at 06:00 UTC every other day in August and September, or by hand; runs both runners and commits the data to `main`. It does not download ratings.
+- `.github/workflows/madden_data_trigger.yaml`: at 06:00 UTC every other day in August and September, or by hand; runs the Madden build and commits the data to `main`. It does not download ratings.
 - `.github/workflows/tests.yaml`: runs `pytest` on pull requests.
 
 ## Related repositories

@@ -20,9 +20,6 @@ jobs:
           cache: 'pip'
       - run: pip install -r requirements.txt
 
-      - name: Run AV Collection
-        run: python raw_approximate_value_runner.py
-
       - name: Run Madden Pipeline
         run: python madden_runner.py
 

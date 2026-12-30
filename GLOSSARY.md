@@ -45,5 +45,5 @@ Whether an **Overall rating** is Madden's own or estimated.
 How an **Overall rating** was obtained: from Madden, from the player's last rating adjusted for age, or from the average of similar players.
 
 **Approximate value**:
-Pro Football Reference's single number for a player's contribution over a **Season**; recent seasons are estimated here.
+Pro Football Reference's single number for a player's contribution over a **Season**; the 2025 file holds estimates until the real values are loaded.
 _Avoid_: AV score
